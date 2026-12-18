@@ -1,4 +1,4 @@
-<!-- DASKA 庫存 v10.7.2.1 2026-10-01 -->
+<!-- DASKA 庫存 v10.7.2.2 2026-12-18 -->
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -2103,6 +2103,7 @@ window.exportDeptXLSX=async function(mobile=false){
     if(useChannelStock){
       const chItem=chStock[item]||{boxes:0,loose:0};
       boxes=chItem.boxes||0; loose=chItem.loose||0;
+      SUFFIXES.forEach(suf=>{ const vItem=chStock[item+suf]; if(vItem){ boxes+=vItem.boxes||0; loose+=vItem.loose||0; } });
     }
     const p=priceMap[item]||{};
     const deptBoxQty=p.qty||1;
@@ -2321,6 +2322,7 @@ async function exportSimpleChannelXLSX(channel, label, dateInputId, fileLabel){
     if(useChannelStock){
       const chItem=chStock[item]||{boxes:0,loose:0};
       boxes=chItem.boxes||0; loose=chItem.loose||0;
+      SUFFIXES.forEach(suf=>{ const vItem=chStock[item+suf]; if(vItem){ boxes+=vItem.boxes||0; loose+=vItem.loose||0; } });
     }
     const p=priceMap[item]||{};
     const boxQty=p.qty||1;
@@ -5852,6 +5854,7 @@ window.loadECChannelStock=async function(d){
       ecCountForm[item]=typeof val==='object'?(val.boxes||0):Number(val)||0;
       if(typeof val==='object'&&val.loose) ecCountForm[item+'_loose']=val.loose;
       if(typeof val==='object'&&val.deptBoxes) ecCountForm[item+'_deptBoxes']=val.deptBoxes;
+      if(typeof val==='object'&&val.deptLoose) ecCountForm[item+'_deptLoose']=val.deptLoose;
     });
   } catch(e){ ecCountForm={}; }
   renderECCountGrid();
@@ -5864,10 +5867,12 @@ window.saveECChannelStock=async function(){
     const boxes=Number(ecCountForm[item])||0;
     const loose=Number(ecCountForm[item+'_loose'])||0;
     const deptBoxes=Number(ecCountForm[item+'_deptBoxes'])||0;
-    if(boxes>0||loose>0||deptBoxes>0){
+    const deptLoose=Number(ecCountForm[item+'_deptLoose'])||0;
+    if(boxes>0||loose>0||deptBoxes>0||deptLoose>0){
       obj[item]={boxes};
       if(loose>0) obj[item].loose=loose;
       if(deptBoxes>0) obj[item].deptBoxes=deptBoxes;
+      if(deptLoose>0) obj[item].deptLoose=deptLoose;
     }
   }));
   showSyncOverlay('保存中...');
@@ -5895,8 +5900,8 @@ function renderECCountGrid(){
     <div class="stat" style="background:#E6F1FB;border-color:#85B7EB"><div class="stat-l" style="color:#185FA5">EC 棚卸</div><div class="stat-v" style="color:#0C447C">${total} 箱</div></div>`;
   const grid=document.getElementById('ecCountGrid'); grid.innerHTML='';
   br.items.forEach(item=>{
-    const boxes=ecCountForm[item]||''; const loose=ecCountForm[item+'_loose']||''; const deptBoxes=ecCountForm[item+'_deptBoxes']||'';
-    const filled=Number(boxes)>0||Number(deptBoxes)>0;
+    const boxes=ecCountForm[item]||''; const loose=ecCountForm[item+'_loose']||''; const deptBoxes=ecCountForm[item+'_deptBoxes']||''; const deptLoose=ecCountForm[item+'_deptLoose']||'';
+    const filled=Number(boxes)>0||Number(deptBoxes)>0||Number(deptLoose)>0;
     const card=document.createElement('div'); card.className='model-card'+(filled?' has-any':'');
     card.innerHTML=`<div class="card-head"><span class="card-title">${item}</span></div>
       <div class="variant-rows-box">
@@ -5916,6 +5921,12 @@ function renderECCountGrid(){
             <button onclick="ecCountStep('${escJs(item+'_deptBoxes')}',1)">+</button>
           </div>
         </div>
+        <div style="padding:0 14px 8px;display:flex;align-items:center;gap:6px;background:#FFF8E1;">
+          <span style="font-size:12px;color:#92400E;white-space:nowrap;">＋百貨尾数</span>
+          <input type="number" class="note-input" placeholder="個数" min="0" inputmode="numeric" value="${deptLoose}" oninput="ecCountSetRaw('${escJs(item)}_deptLoose',this.value)" onblur="ecCountSet('${escJs(item)}_deptLoose',this.value)" onkeydown="if(event.key==='Enter'){this.blur();}"
+            style="width:80px;font-size:12px;padding:4px 8px;border:1px dashed #F0C36D;border-radius:6px;outline:none;color:#92400E;background:#FFFBF0;text-align:right;">
+          <span style="font-size:12px;color:#92400E;">個</span>
+        </div>
         <div style="padding:0 14px 8px;display:flex;align-items:center;gap:6px;">
           <span style="font-size:12px;color:var(--text-secondary);">＋バラ</span>
           <input type="number" class="note-input" placeholder="個数" min="0" inputmode="numeric" value="${loose}" oninput="ecCountSetRaw('${escJs(item)}_loose',this.value)" onblur="ecCountSet('${escJs(item)}_loose',this.value)" onkeydown="if(event.key==='Enter'){this.blur();}"
@@ -5929,6 +5940,18 @@ function renderECCountGrid(){
 window.switchECCountBrand=function(id){ ecCountBrand=id; renderECCountGrid(); };
 window.ecCountStep=function(key,d){ ecCountForm[key]=Math.max(0,(Number(ecCountForm[key])||0)+d); renderECCountGrid(); };
 window.ecCountSet=function(key,v){
+  if(key.endsWith('_deptLoose')){
+    const item=key.replace('_deptLoose','');
+    const dl=Number(v)||0;
+    const dq=(priceMap[item]||{}).qty||0;
+    if(dq>0 && dl>=dq){
+      ecCountForm[item+'_deptBoxes']=(Number(ecCountForm[item+'_deptBoxes'])||0)+Math.floor(dl/dq);
+      ecCountForm[key]=dl%dq;
+      renderECCountGrid();
+      return;
+    }
+    ecCountForm[key]=v; return;
+  }
   if(key.endsWith('_loose')){
     const item=key.replace('_loose','');
     const loose=Number(v)||0;
